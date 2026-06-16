@@ -9,6 +9,8 @@ import {
   Search,
   Check,
   ChevronDown,
+  GripVertical,
+  AlertCircle,
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
 import ExhibitCard from '../components/ExhibitCard';
@@ -22,16 +24,21 @@ export default function ExhibitionDetail() {
     getExhibitionById,
     addExhibitToExhibition,
     removeExhibitFromExhibition,
+    reorderExhibitionExhibits,
     deleteExhibition,
     exhibits,
+    exhibitions,
   } = useMuseumStore();
-  
+
   const [exhibition, setExhibition] = useState<Exhibition | undefined>();
   const [exhibitList, setExhibitList] = useState<Exhibit[]>([]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (id) {
@@ -42,9 +49,76 @@ export default function ExhibitionDetail() {
           .map(eid => exhibits.find(e => e.id === eid))
           .filter(Boolean) as Exhibit[];
         setExhibitList(list);
+
+        if (draggedId && !ex.exhibitIds.includes(draggedId)) {
+          setDraggedId(null);
+          setDragOverId(null);
+        }
       }
     }
-  }, [id, getExhibitionById, exhibits]);
+  }, [id, getExhibitionById, exhibits, exhibitions, draggedId]);
+
+  useEffect(() => {
+    if (saveError) {
+      const timer = setTimeout(() => setSaveError(null), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [saveError]);
+
+  const handleDragStart = (e: React.DragEvent, exhibitId: string) => {
+    setDraggedId(exhibitId);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', exhibitId);
+  };
+
+  const handleDragEnd = () => {
+    setDraggedId(null);
+    setDragOverId(null);
+  };
+
+  const handleDragOver = (e: React.DragEvent, exhibitId: string) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (draggedId && draggedId !== exhibitId) {
+      setDragOverId(exhibitId);
+    }
+  };
+
+  const handleDragLeave = () => {
+    setDragOverId(null);
+  };
+
+  const handleDrop = (e: React.DragEvent, targetId: string) => {
+    e.preventDefault();
+    if (!draggedId || draggedId === targetId || !id || !exhibition) {
+      setDraggedId(null);
+      setDragOverId(null);
+      return;
+    }
+
+    const currentIds = [...exhibition.exhibitIds];
+    const draggedIndex = currentIds.indexOf(draggedId);
+    const targetIndex = currentIds.indexOf(targetId);
+
+    if (draggedIndex === -1 || targetIndex === -1) {
+      setDraggedId(null);
+      setDragOverId(null);
+      return;
+    }
+
+    const newIds = [...currentIds];
+    newIds.splice(draggedIndex, 1);
+    newIds.splice(targetIndex, 0, draggedId);
+
+    const success = reorderExhibitionExhibits(id, newIds);
+
+    if (!success) {
+      setSaveError('排序保存失败，已恢复原顺序');
+    }
+
+    setDraggedId(null);
+    setDragOverId(null);
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -122,7 +196,7 @@ export default function ExhibitionDetail() {
         <div className="absolute -top-20 -right-20 w-60 h-60 bg-white/15 rounded-full" />
         <div className="absolute -bottom-16 -left-16 w-48 h-48 bg-white/10 rounded-full" />
         <div className="absolute top-32 right-12 w-20 h-20 bg-white/5 rounded-full" />
-        
+
         {/* 返回和操作按钮 */}
         <div className="relative z-10 pt-12 px-4 flex justify-between items-start">
           <button
@@ -143,7 +217,7 @@ export default function ExhibitionDetail() {
             </button>
           </div>
         </div>
-        
+
         {/* 主题信息 */}
         <div className="relative z-10 px-6 pb-8 pt-4">
           <motion.div
@@ -184,8 +258,12 @@ export default function ExhibitionDetail() {
             </div>
           ) : (
               <>
-                {/* 添加按钮 */}
-                <div className="flex justify-end mb-4">
+                {/* 操作栏 */}
+                <div className="flex justify-between items-center mb-4">
+                  <p className="text-sm text-gray-500 flex items-center gap-1">
+                    <GripVertical size={14} />
+                    长按拖拽可调整顺序
+                  </p>
                   <button
                     onClick={() => setShowAddModal(true)}
                     className="flex items-center gap-2 px-4 py-2 bg-coral-100 text-coral-600 rounded-full text-sm font-medium hover:bg-coral-200 transition-colors"
@@ -194,11 +272,29 @@ export default function ExhibitionDetail() {
                     添加展品
                   </button>
                 </div>
-                
+
                 {/* 展品网格 */}
                 <div className="grid grid-cols-2 gap-3 pb-4">
                   {exhibitList.map((exhibit, index) => (
-                    <div key={exhibit.id} className="relative">
+                    <div
+                      key={exhibit.id}
+                      draggable
+                      onDragStart={(e) => handleDragStart(e, exhibit.id)}
+                      onDragEnd={handleDragEnd}
+                      onDragOver={(e) => handleDragOver(e, exhibit.id)}
+                      onDragLeave={handleDragLeave}
+                      onDrop={(e) => handleDrop(e, exhibit.id)}
+                      className={`relative transition-all duration-200 ${
+                        draggedId === exhibit.id
+                          ? 'opacity-50 scale-95'
+                          : ''
+                      } ${
+                        dragOverId === exhibit.id
+                          ? 'ring-2 ring-coral-400 ring-offset-2 rounded-2xl'
+                          : ''
+                      }`}
+                      style={{ cursor: draggedId ? 'grabbing' : 'grab' }}
+                    >
                       <ExhibitCard
                         exhibit={exhibit}
                         index={index}
@@ -210,6 +306,9 @@ export default function ExhibitionDetail() {
                       >
                         <X size={14} />
                       </button>
+                      <div className="absolute top-2 left-2 w-6 h-6 bg-white/80 backdrop-blur rounded-full flex items-center justify-center text-gray-400 z-10">
+                        <GripVertical size={14} />
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -254,7 +353,7 @@ export default function ExhibitionDetail() {
                   <X size={18} className="text-gray-500" />
                 </button>
               </div>
-              
+
               {/* 搜索 */}
               <div className="px-5 py-3 border-b border-gray-100">
                 <div className="relative">
@@ -268,7 +367,7 @@ export default function ExhibitionDetail() {
                   />
                 </div>
               </div>
-              
+
               {/* 展品列表 */}
               <div className="flex-1 overflow-y-auto p-4">
                 {availableExhibits.length === 0 ? (
@@ -313,7 +412,7 @@ export default function ExhibitionDetail() {
                   </div>
                 )}
               </div>
-              
+
               {/* 底部确认按钮 */}
               <div className="p-4 border-t border-gray-100 safe-bottom">
                 <button
@@ -374,6 +473,23 @@ export default function ExhibitionDetail() {
                 </div>
               </div>
             </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* 错误提示 */}
+      <AnimatePresence>
+        {saveError && (
+          <motion.div
+            initial={{ opacity: 0, y: 50 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 50 }}
+            className="fixed bottom-28 left-4 right-4 z-50 flex justify-center"
+          >
+            <div className="bg-red-500 text-white px-5 py-3 rounded-2xl shadow-lg flex items-center gap-2">
+              <AlertCircle size={18} />
+              <span className="text-sm font-medium">{saveError}</span>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

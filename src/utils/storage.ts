@@ -12,11 +12,14 @@ export function loadFromStorage<T>(key: string, defaultValue: T): T {
   return defaultValue;
 }
 
-export function saveToStorage<T>(key: string, value: T): void {
+export function saveToStorage<T>(key: string, value: T, throwOnError = false): void {
   try {
     localStorage.setItem(`${STORAGE_KEY}-${key}`, JSON.stringify(value));
   } catch (e) {
     console.error('Failed to save to storage:', e);
+    if (throwOnError) {
+      throw e;
+    }
   }
 }
 
@@ -48,21 +51,21 @@ export function compressImage(file: File, maxWidth: number = 400): Promise<strin
       img.onload = () => {
         const canvas = document.createElement('canvas');
         let { width, height } = img;
-        
+
         if (width > maxWidth) {
           height = (height * maxWidth) / width;
           width = maxWidth;
         }
-        
+
         canvas.width = width;
         canvas.height = height;
-        
+
         const ctx = canvas.getContext('2d');
         if (!ctx) {
           reject(new Error('Failed to get canvas context'));
           return;
         }
-        
+
         ctx.drawImage(img, 0, 0, width, height);
         resolve(canvas.toDataURL('image/jpeg', 0.7));
       };
